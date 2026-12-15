@@ -1,37 +1,191 @@
 import api from './api.js'
 
+/**
+ * @typedef {number} NoteId
+ */
+
+/**
+ * @typedef {Object} Note
+ * @property {NoteId} id
+ * @property {number} [user_id]
+ * @property {string} title
+ * @property {string} content
+ * @property {string} [created_at]
+ * @property {string} [updated_at]
+ */
+
+/**
+ * @typedef {Object} CreateNotePayload
+ * @property {string} title
+ * @property {string} [content]
+ */
+
+/**
+ * @typedef {Object} UpdateNotePayload
+ * @property {string} [title]
+ * @property {string} [content]
+ */
+
+/**
+ * @typedef {Object} NotesListResponse
+ * @property {true} success
+ * @property {number} count
+ * @property {Note[]} notes
+ */
+
+/**
+ * @typedef {Object} NoteResponse
+ * @property {true} success
+ * @property {Note} note
+ */
+
+/**
+ * @typedef {Object} CreateNoteResponse
+ * @property {true} success
+ * @property {string} message
+ * @property {Note} note
+ */
+
+/**
+ * @typedef {Object} UpdateNoteResponse
+ * @property {true} success
+ * @property {string} message
+ * @property {Note} note
+ */
+
+/**
+ * @typedef {Object} DeleteNoteResponse
+ * @property {true} success
+ * @property {string} message
+ */
+
+/**
+ * @param {unknown} id
+ * @returns {id is NoteId}
+ */
+function isValidNoteId(id) {
+  return typeof id === 'number'
+    && Number.isSafeInteger(id)
+    && id > 0
+}
+
+/**
+ * @param {unknown} data
+ * @returns {data is Note}
+ */
+function isValidNote(data) {
+  if (!data || typeof data !== 'object') return false
+
+  const note = /** @type {Record<string, unknown>} */ (data)
+
+  if (!isValidNoteId(note.id)) return false
+  if (
+    typeof note.title !== 'string'
+    || !note.title.trim()
+    || note.title.length > 255
+  ) return false
+  if (typeof note.content !== 'string') return false
+  if (note.user_id !== undefined && typeof note.user_id !== 'number') return false
+  if (note.created_at !== undefined && typeof note.created_at !== 'string') return false
+  if (note.updated_at !== undefined && typeof note.updated_at !== 'string') return false
+
+  return true
+}
+
+/**
+ * @param {unknown} data
+ * @returns {Note}
+ */
 function getNoteFromResponse(data) {
-  if (data?.note && typeof data.note === 'object') return data.note
-  if (data && typeof data === 'object' && 'id' in data) return data
+  if (
+    data
+    && typeof data === 'object'
+    && data.success === true
+    && isValidNote(data.note)
+  ) {
+    return data.note
+  }
+
   throw new Error('The Notes API returned an unexpected note response.')
 }
 
+/**
+ * @returns {Promise<Note[]>}
+ */
 export async function getNotes() {
   const response = await api.get('/notes')
-  const notes = Array.isArray(response.data) ? response.data : response.data?.notes
+  const data = /** @type {unknown} */ (response.data)
 
-  if (!Array.isArray(notes)) {
+  if (
+    !data
+    || typeof data !== 'object'
+    || data.success !== true
+    || !Array.isArray(data.notes)
+    || !Number.isInteger(data.count)
+    || data.count < 0
+    || data.count !== data.notes.length
+    || !data.notes.every(isValidNote)
+  ) {
     throw new Error('The Notes API returned an unexpected notes list response.')
   }
 
-  return notes
+  return /** @type {Note[]} */ (data.notes)
 }
 
+/**
+ * @param {NoteId} id
+ * @returns {Promise<Note>}
+ */
 export async function getNote(id) {
+  if (!isValidNoteId(id)) {
+    throw new Error('A valid note ID is required.')
+  }
+
   const response = await api.get(`/notes/${encodeURIComponent(id)}`)
   return getNoteFromResponse(response.data)
 }
 
+/**
+ * @param {CreateNotePayload} payload
+ * @returns {Promise<Note>}
+ */
 export async function createNote(payload) {
   const response = await api.post('/notes', payload)
   return getNoteFromResponse(response.data)
 }
 
+/**
+ * @param {NoteId} id
+ * @param {UpdateNotePayload} payload
+ * @returns {Promise<Note>}
+ */
 export async function updateNote(id, payload) {
+  if (!isValidNoteId(id)) {
+    throw new Error('A valid note ID is required.')
+  }
+
   const response = await api.put(`/notes/${encodeURIComponent(id)}`, payload)
   return getNoteFromResponse(response.data)
 }
 
+/**
+ * @param {NoteId} id
+ * @returns {Promise<void>}
+ */
 export async function deleteNote(id) {
-  await api.delete(`/notes/${encodeURIComponent(id)}`)
+  if (!isValidNoteId(id)) {
+    throw new Error('A valid note ID is required.')
+  }
+
+  const response = await api.delete(`/notes/${encodeURIComponent(id)}`)
+  const data = /** @type {unknown} */ (response.data)
+
+  if (
+    !data
+    || typeof data !== 'object'
+    || data.success !== true
+    || typeof data.message !== 'string'
+  ) {
+    throw new Error('The Notes API returned an unexpected delete response.')
+  }
 }
