@@ -15,8 +15,6 @@ describe('Authentication API Tests', function () {
       'DELETE FROM users WHERE email = $1',
       [testEmail]
     );
-
-    await pool.end();
   });
 
   // SIGNUP TESTS
