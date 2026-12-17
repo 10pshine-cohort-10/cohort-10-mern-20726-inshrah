@@ -896,7 +896,7 @@
   -webkit-line-clamp: 2;
 }
 
-.note-card-copy p {
+.note-card-content {
   display: -webkit-box;
   overflow: hidden;
   margin: 10px 0 0;
@@ -906,6 +906,26 @@
   white-space: pre-wrap;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
+}
+
+.note-card-content p,
+.note-card-content h1,
+.note-card-content h2,
+.note-card-content h3 {
+  display: inline;
+  margin: 0;
+  font: inherit;
+}
+
+.note-card-content ul,
+.note-card-content ol {
+  display: inline;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.note-card-empty {
+  white-space: normal;
 }
 
 .note-card-footer {
@@ -1088,7 +1108,8 @@
 }
 
 .note-editor {
-  width: min(560px, calc(100% - 32px));
+  width: min(900px, calc(100vw - 48px));
+  max-width: 900px;
 }
 
 .dialog-heading {
@@ -1154,6 +1175,147 @@
 .content-field label span {
   color: #929b93;
   font-weight: 400;
+}
+
+.rich-editor {
+  overflow: hidden;
+  border: 1px solid #e2e5df;
+  border-radius: 8px;
+  background: #fff;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.rich-editor:focus-within {
+  border-color: #789178;
+  box-shadow: 0 0 0 3px rgba(120, 145, 120, 0.13);
+}
+
+.editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  padding: 7px;
+  border-bottom: 1px solid #edf0eb;
+  background: #fafbf9;
+}
+
+.editor-toolbar button,
+.editor-toolbar select {
+  min-width: 29px;
+  height: 29px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #536258;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.editor-toolbar button:hover:not(:disabled),
+.editor-toolbar button.is-active {
+  background: #e8eee6;
+  color: #263d31;
+}
+
+.editor-toolbar button:disabled,
+.editor-toolbar select:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.editor-toolbar select {
+  max-width: 96px;
+  border: 1px solid #e6e9e3;
+  background: #fff;
+}
+
+.editor-toolbar-divider {
+  width: 1px;
+  height: 19px;
+  margin: 0 3px;
+  background: #e2e7df;
+}
+
+.special-character-control {
+  position: relative;
+}
+
+.special-character-menu {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 5px);
+  right: 0;
+  display: grid;
+  width: 144px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 6px;
+  border: 1px solid #e2e7df;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: 0 8px 22px rgba(39, 57, 45, 0.12);
+}
+
+.editor-toolbar .special-character-menu button {
+  font-size: 14px;
+}
+
+.note-rich-editor {
+  min-height: 170px;
+  max-height: 42vh;
+  overflow-y: auto;
+  padding: 12px 14px;
+  outline: 0;
+  color: #29372f;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.note-rich-editor p {
+  margin: 0 0 0.7em;
+}
+
+.note-rich-editor p:last-child {
+  margin-bottom: 0;
+}
+
+.note-rich-editor h1,
+.note-rich-editor h2,
+.note-rich-editor h3 {
+  margin: 0.55em 0;
+  color: #29372f;
+  line-height: 1.3;
+}
+
+.note-rich-editor h1 {
+  font-size: 1.7em;
+}
+
+.note-rich-editor h2 {
+  font-size: 1.45em;
+}
+
+.note-rich-editor h3 {
+  font-size: 1.2em;
+}
+
+.note-rich-editor ul,
+.note-rich-editor ol {
+  padding-left: 22px;
+}
+
+.note-rich-editor p.is-editor-empty:first-child::before {
+  float: left;
+  height: 0;
+  color: #aab0a9;
+  content: 'Write down what’s on your mind...';
+  pointer-events: none;
+}
+
+.note-editor-form .rich-editor {
+  width: 100%;
 }
 
 .note-editor-form textarea {

@@ -1,3 +1,5 @@
+import { sanitizeNoteContent } from '../utils/noteContent.js'
+
 function formatUpdatedDate(note) {
   const dateValue = note.updated_at || note.created_at
   if (!dateValue) return 'Recently'
@@ -17,7 +19,16 @@ function NoteCard({ note, onEdit, onDelete, isLoading }) {
     <article className="note-card">
       <div className="note-card-copy">
         <h3>{note.title}</h3>
-        <p>{note.content || 'No additional details in this note.'}</p>
+        {note.content ? (
+          <div
+            className="note-card-content"
+            dangerouslySetInnerHTML={{ __html: sanitizeNoteContent(note.content) }}
+          />
+        ) : (
+          <p className="note-card-content note-card-empty">
+            No additional details in this note.
+          </p>
+        )}
       </div>
       <div className="note-card-footer">
         <time dateTime={note.updated_at || note.created_at || undefined}>
