@@ -4,6 +4,7 @@ import { expect } from 'chai';
 import getMochaExitCode from '../scripts/mocha-exit-code.cjs';
 
 const require = createRequire(import.meta.url);
+const fs = require('node:fs');
 const {
   hasLaterAppliedMigration,
   runRollback,
@@ -24,6 +25,21 @@ describe('Mocha runner exit handling', function () {
 });
 
 describe('Migration rollback ordering', function () {
+  it('guards trash-state and revoked-session data before feature rollback', function () {
+    const featureRollback = fs.readFileSync(
+      new URL('../migrations/0001_pr7_notes_features.down.sql', import.meta.url),
+      'utf8',
+    );
+    const trashTokenRollback = fs.readFileSync(
+      new URL('../migrations/0003_trash_occurrence_token.down.sql', import.meta.url),
+      'utf8',
+    );
+
+    expect(featureRollback).to.match(/IF EXISTS\s*\(SELECT 1 FROM notes WHERE deleted_at IS NOT NULL\)/i);
+    expect(featureRollback).to.match(/IF EXISTS\s*\(SELECT 1 FROM users WHERE token_version > 0\)/i);
+    expect(trashTokenRollback).to.match(/IF EXISTS\s*\(SELECT 1 FROM notes WHERE deleted_at IS NOT NULL\)/i);
+  });
+
   it('blocks rolling back an earlier migration before executing its down SQL', async function () {
     const queries = [];
     const client = {

@@ -1,3 +1,17 @@
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM notes WHERE deleted_at IS NOT NULL) THEN
+        RAISE EXCEPTION
+            'Cannot roll back notes features while trashed notes exist; restore or preserve them before rollback.';
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM users WHERE token_version > 0) THEN
+        RAISE EXCEPTION
+            'Cannot roll back notes features while password-revoked sessions exist; preserve token versions or rotate JWT signing secrets.';
+    END IF;
+END;
+$$;
+
 DROP INDEX IF EXISTS idx_notes_user_trash;
 DROP INDEX IF EXISTS idx_notes_user_archived;
 DROP INDEX IF EXISTS idx_notes_user_pinned;

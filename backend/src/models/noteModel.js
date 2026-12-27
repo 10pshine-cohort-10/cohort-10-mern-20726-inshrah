@@ -1,5 +1,6 @@
 
 const pool = require('../config/database');
+const { randomUUID } = require('crypto');
 
 const createNote = async (userId, title, content, categoryId = null) => {
   const query = `
@@ -90,9 +91,11 @@ const updateNote = async (
 };
 
 const trashNote = async (noteId, userId) => {
+  const trashToken = randomUUID();
   const query = `
     UPDATE notes
     SET deleted_at = CURRENT_TIMESTAMP,
+        trash_token = $3,
         updated_at = CURRENT_TIMESTAMP
     WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
     RETURNING *
@@ -101,6 +104,7 @@ const trashNote = async (noteId, userId) => {
   const result = await pool.query(query, [
     noteId,
     userId,
+    trashToken,
   ]);
 
   return result.rows[0];
@@ -110,6 +114,7 @@ const restoreNote = async (noteId, userId) => {
   const query = `
     UPDATE notes
     SET deleted_at = NULL,
+        trash_token = NULL,
         updated_at = CURRENT_TIMESTAMP
     WHERE id = $1 AND user_id = $2 AND deleted_at IS NOT NULL
     RETURNING *
@@ -119,10 +124,24 @@ const restoreNote = async (noteId, userId) => {
   return result.rows[0];
 };
 
-const permanentlyDeleteNote = async (noteId, userId) => {
+const permanentlyDeleteNote = async (noteId, userId, trashToken) => {
   const query = `
     DELETE FROM notes
-    WHERE id = $1 AND user_id = $2 AND deleted_at IS NOT NULL
+    WHERE id = $1
+      AND user_id = $2
+      AND deleted_at IS NOT NULL
+      AND trash_token = $3
+    RETURNING id
+  `;
+
+  const result = await pool.query(query, [noteId, userId, trashToken]);
+  return result.rows[0];
+};
+
+const permanentlyDeleteAnyNote = async (noteId, userId) => {
+  const query = `
+    DELETE FROM notes
+    WHERE id = $1 AND user_id = $2
     RETURNING id
   `;
 
@@ -227,5 +246,6 @@ module.exports = {
   trashNote,
   restoreNote,
   permanentlyDeleteNote,
+  permanentlyDeleteAnyNote,
   toggleNoteStatus,
 };

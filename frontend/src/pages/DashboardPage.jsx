@@ -8,12 +8,12 @@ import NoteEditor from '../components/NoteEditor.jsx'
 import Sidebar from '../components/Sidebar.jsx'
 import {
   createNote,
-  deleteNote,
   getNote,
   getNotes,
   getTrashNotes,
   permanentlyDeleteNote,
   restoreNote,
+  trashNote,
   toggleArchive,
   toggleFavourite,
   togglePin,
@@ -266,7 +266,10 @@ function DashboardPage() {
     setIsPermanentlyDeleting(true)
     setPermanentDeleteError('')
     try {
-      await permanentlyDeleteNote(noteToPermanentlyDelete.id)
+      await permanentlyDeleteNote(
+        noteToPermanentlyDelete.id,
+        noteToPermanentlyDelete.trash_token,
+      )
       setTrashNotes((current) =>
         current.filter(
           (note) => String(note.id) !== String(noteToPermanentlyDelete.id),
@@ -333,7 +336,7 @@ function DashboardPage() {
     setIsDeleting(true)
     setDeleteError('')
     try {
-      await deleteNote(noteToDelete.id)
+      await trashNote(noteToDelete.id)
       setNotes((current) =>
         current.filter(
           (note) => String(note.id) !== String(noteToDelete.id),

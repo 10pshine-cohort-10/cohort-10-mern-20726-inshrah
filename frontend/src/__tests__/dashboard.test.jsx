@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import DashboardPage from '../pages/DashboardPage'
 import {
   createNote,
+  trashNote,
   getNotes,
   getTrashNotes,
   permanentlyDeleteNote,
@@ -20,7 +21,7 @@ function CurrentPath() {
 
 jest.mock('../services/notesService', () => ({
   createNote: jest.fn(),
-  deleteNote: jest.fn(),
+  trashNote: jest.fn(),
   getNote: jest.fn(),
   getNotes: jest.fn(),
   getTrashNotes: jest.fn(),
@@ -69,6 +70,7 @@ describe('dashboard feature integration', () => {
       is_pinned: false,
       is_archived: false,
       deleted_at: '2026-01-01T00:00:00.000Z',
+      trash_token: 'a1b2c3d4-e5f6-4789-8abc-def012345678',
     }
     getNotes.mockResolvedValue([note])
     getTrashNotes.mockResolvedValue([trashedNote])
@@ -134,6 +136,23 @@ describe('dashboard feature integration', () => {
 
     expect(screen.queryByText('Gathering your notes…')).not.toBeInTheDocument()
     expect(getNotes).toHaveBeenCalledTimes(1)
+  })
+
+  test('moves a note to trash through the explicit trash action', async () => {
+    const user = userEvent.setup()
+    trashNote.mockResolvedValue(undefined)
+    render(
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Project thoughts')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Move to trash: Project thoughts' }))
+    await user.click(screen.getByRole('button', { name: 'Move to trash' }))
+
+    await waitFor(() => expect(trashNote).toHaveBeenCalledWith(1))
+    expect(screen.queryByRole('heading', { name: 'Project thoughts' })).not.toBeInTheDocument()
   })
 
   test('keeps a pinned note above a newly created unpinned note', async () => {
@@ -203,6 +222,10 @@ describe('dashboard feature integration', () => {
     await user.click(screen.getByRole('button', { name: 'Permanently delete Old draft' }))
     await user.click(screen.getByRole('button', { name: 'Delete note' }))
 
+    expect(permanentlyDeleteNote).toHaveBeenCalledWith(
+      2,
+      'a1b2c3d4-e5f6-4789-8abc-def012345678',
+    )
     expect(await screen.findByText('Permanent deletion failed.')).toHaveAttribute('role', 'alert')
     expect(screen.getByRole('heading', { name: 'Old draft' })).toBeInTheDocument()
   })

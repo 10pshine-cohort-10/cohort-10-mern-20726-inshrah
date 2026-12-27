@@ -9,6 +9,7 @@ const {
   getSingle,
   update,
   remove,
+  moveToTrash,
   restore,
   permanentlyDelete,
   toggleFavourite,
@@ -28,6 +29,7 @@ router.patch('/:id/restore', restore);
 router.patch('/:id/favourite', toggleFavourite);
 router.patch('/:id/pin', togglePin);
 router.patch('/:id/archive', toggleArchive);
+router.post('/:id/trash', moveToTrash);
 router.put('/:id', update);
 router.delete('/:id/permanent', permanentlyDelete);
 router.delete('/:id', remove);

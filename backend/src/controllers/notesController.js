@@ -7,6 +7,7 @@ const {
   trashNote,
   restoreNote,
   permanentlyDeleteNote,
+  permanentlyDeleteAnyNote,
   toggleNoteStatus,
 } = require("../models/noteModel");
 
@@ -46,6 +47,10 @@ const isCategoryOwnershipViolation = (error) =>
 
 const isValidRequestBody = (body) =>
   body !== null && typeof body === "object" && !Array.isArray(body);
+
+const isValidTrashToken = (token) =>
+  typeof token === "string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token);
 
 const create = async (req, res, next) => {
   if (!isValidRequestBody(req.body)) {
@@ -279,6 +284,39 @@ const remove = async (req, res, next) => {
     });
   }
   try {
+    const deletedNote = await permanentlyDeleteAnyNote(req.params.id, req.user.id);
+
+    if (!deletedNote) {
+      return res.status(404).json({
+        success: false,
+        message: "Note not found.",
+      });
+    }
+
+    req.log?.info(
+      { userId: req.user.id, noteId: deletedNote.id },
+      "Note permanently deleted",
+    );
+
+    return res.status(200).json({
+      success: true,
+      operation: "permanently_deleted",
+      message: "Note deleted successfully.",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const moveToTrash = async (req, res, next) => {
+  if (!isValidNoteId(req.params.id)) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid note ID.",
+    });
+  }
+
+  try {
     const trashedNote = await trashNote(req.params.id, req.user.id);
 
     if (!trashedNote) {
@@ -295,6 +333,7 @@ const remove = async (req, res, next) => {
 
     return res.status(200).json({
       success: true,
+      operation: "trashed",
       message: "Note moved to trash successfully.",
       note: trashedNote,
     });
@@ -340,9 +379,22 @@ const permanentlyDelete = async (req, res, next) => {
       message: "Invalid note ID.",
     });
   }
+  if (
+    !isValidRequestBody(req.body) ||
+    !isValidTrashToken(req.body.trash_token)
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "A valid trash token is required for permanent deletion.",
+    });
+  }
 
   try {
-    const deletedNote = await permanentlyDeleteNote(req.params.id, req.user.id);
+    const deletedNote = await permanentlyDeleteNote(
+      req.params.id,
+      req.user.id,
+      req.body.trash_token,
+    );
 
     if (!deletedNote) {
       return res.status(404).json({
@@ -358,6 +410,7 @@ const permanentlyDelete = async (req, res, next) => {
 
     return res.status(200).json({
       success: true,
+      operation: "permanently_deleted",
       message: "Note permanently deleted.",
     });
   } catch (error) {
@@ -420,6 +473,7 @@ module.exports = {
   getSingle,
   update,
   remove,
+  moveToTrash,
   restore,
   permanentlyDelete,
   toggleFavourite,

@@ -316,6 +316,8 @@ describe('Notes API Tests', function () {
     const permanentDeleteResponse = await request(app)
       .delete(`/api/notes/${noteId}/permanent`);
     const trashNoteResponse = await request(app)
+      .post(`/api/notes/${noteId}/trash`);
+    const legacyDeleteResponse = await request(app)
       .delete(`/api/notes/${noteId}`);
 
     expect(response.status).to.equal(401);
@@ -323,6 +325,7 @@ describe('Notes API Tests', function () {
     expect(restoreResponse.status).to.equal(401);
     expect(permanentDeleteResponse.status).to.equal(401);
     expect(trashNoteResponse.status).to.equal(401);
+    expect(legacyDeleteResponse.status).to.equal(401);
 
     const noteResponse = await request(app)
       .get(`/api/notes/${noteId}`)
@@ -346,7 +349,7 @@ describe('Notes API Tests', function () {
     for (const invalidId of ['abc', '0', '-1', '1.5', '2147483648']) {
       invalidTrashResponses.push(
         await request(app)
-          .delete(`/api/notes/${invalidId}`)
+          .post(`/api/notes/${invalidId}/trash`)
           .set('Authorization', `Bearer ${token}`),
       );
     }
@@ -455,7 +458,10 @@ describe('Notes API Tests', function () {
 
   it('should reject status changes for trashed notes', async function () {
     await pool.query(
-      'UPDATE notes SET deleted_at = CURRENT_TIMESTAMP WHERE id = $1 AND user_id = $2',
+      `UPDATE notes
+       SET deleted_at = CURRENT_TIMESTAMP,
+           trash_token = '00000000-0000-4000-8000-000000000001'
+       WHERE id = $1 AND user_id = $2`,
       [secondUserNoteId, secondUserId],
     );
 
@@ -492,14 +498,15 @@ describe('Notes API Tests', function () {
     ).to.equal(true);
 
     const trashResponse = await request(app)
-      .delete(`/api/notes/${secondUserNoteId}`)
+      .post(`/api/notes/${secondUserNoteId}/trash`)
       .set('Authorization', `Bearer ${token}`);
     const restoreResponse = await request(app)
       .patch(`/api/notes/${secondUserNoteId}/restore`)
       .set('Authorization', `Bearer ${token}`);
     const permanentDeleteResponse = await request(app)
       .delete(`/api/notes/${secondUserNoteId}/permanent`)
-      .set('Authorization', `Bearer ${token}`);
+      .set('Authorization', `Bearer ${token}`)
+      .send({ trash_token: 'a1b2c3d4-e5f6-4789-8abc-def012345678' });
 
     expect(trashResponse.status).to.equal(404);
     expect(restoreResponse.status).to.equal(404);
@@ -511,7 +518,7 @@ describe('Notes API Tests', function () {
       .delete(`/api/notes/${noteId}/permanent`)
       .set('Authorization', `Bearer ${token}`);
 
-    expect(response.status).to.equal(404);
+    expect(response.status).to.equal(400);
   });
 
   it('should classify a status update that returns no row', async function () {
@@ -560,18 +567,22 @@ describe('Notes API Tests', function () {
 
   it('should move an active note to trash', async function () {
     const response = await request(app)
-      .delete(`/api/notes/${noteId}`)
+      .post(`/api/notes/${noteId}/trash`)
       .set('Authorization', `Bearer ${token}`);
 
     expect(response.status).to.equal(200);
     expect(response.body.success).to.equal(true);
+    expect(response.body.operation).to.equal('trashed');
     expect(response.body.note.id).to.equal(noteId);
     expect(response.body.note.deleted_at).to.be.a('string');
+    expect(response.body.note.trash_token).to.match(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    );
   });
 
   it('should reject repeatedly trashing a note', async function () {
     const response = await request(app)
-      .delete(`/api/notes/${noteId}`)
+      .post(`/api/notes/${noteId}/trash`)
       .set('Authorization', `Bearer ${token}`);
 
     expect(response.status).to.equal(404);
@@ -610,19 +621,46 @@ describe('Notes API Tests', function () {
     expect(repeatedResponse.status).to.equal(404);
   });
 
-  it('should permanently delete a trashed note', async function () {
+  it('should reject a stale permanent-delete confirmation after restore and re-trash', async function () {
     const trashResponse = await request(app)
-      .delete(`/api/notes/${noteId}`)
+      .post(`/api/notes/${noteId}/trash`)
       .set('Authorization', `Bearer ${token}`);
 
     expect(trashResponse.status).to.equal(200);
+    const confirmedTrashToken = trashResponse.body.note.trash_token;
+
+    const restoreResponse = await request(app)
+      .patch(`/api/notes/${noteId}/restore`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(restoreResponse.status).to.equal(200);
+
+    const editResponse = await request(app)
+      .put(`/api/notes/${noteId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 'Edited between trash occurrences' });
+    expect(editResponse.status).to.equal(200);
+
+    const retrashResponse = await request(app)
+      .post(`/api/notes/${noteId}/trash`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(retrashResponse.status).to.equal(200);
+    expect(retrashResponse.body.note.trash_token).not.to.equal(confirmedTrashToken);
+
+    const staleDeleteResponse = await request(app)
+      .delete(`/api/notes/${noteId}/permanent`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ trash_token: confirmedTrashToken });
+
+    expect(staleDeleteResponse.status).to.equal(404);
 
     const permanentDeleteResponse = await request(app)
       .delete(`/api/notes/${noteId}/permanent`)
-      .set('Authorization', `Bearer ${token}`);
+      .set('Authorization', `Bearer ${token}`)
+      .send({ trash_token: retrashResponse.body.note.trash_token });
 
     expect(permanentDeleteResponse.status).to.equal(200);
     expect(permanentDeleteResponse.body.success).to.equal(true);
+    expect(permanentDeleteResponse.body.operation).to.equal('permanently_deleted');
 
     const getResponse = await request(app)
       .get(`/api/notes/${noteId}`)
@@ -638,6 +676,29 @@ describe('Notes API Tests', function () {
 
     expect(response.status).to.equal(200);
     expect(response.body.notes.some((note) => note.id === noteId)).to.equal(false);
+  });
+
+  it('preserves the legacy DELETE contract by permanently deleting active notes', async function () {
+    const createResponse = await request(app)
+      .post('/api/notes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 'Legacy DELETE compatibility', content: '' });
+    expect(createResponse.status).to.equal(201);
+    const legacyNoteId = createResponse.body.note.id;
+
+    const deleteResponse = await request(app)
+      .delete(`/api/notes/${legacyNoteId}`)
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(deleteResponse.status).to.equal(200);
+    expect(deleteResponse.body.success).to.equal(true);
+    expect(deleteResponse.body.operation).to.equal('permanently_deleted');
+    expect(deleteResponse.body.message).to.equal('Note deleted successfully.');
+
+    const getResponse = await request(app)
+      .get(`/api/notes/${legacyNoteId}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(getResponse.status).to.equal(404);
   });
 
   after(async function () {

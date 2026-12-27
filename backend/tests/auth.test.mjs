@@ -1,9 +1,13 @@
 
 import './test-bootstrap.cjs';
+import { createRequire } from 'node:module';
 import { expect } from 'chai';
 import request from 'supertest';
 import app from '../src/app.js';
 import pool from '../src/config/database.js';
+
+const require = createRequire(import.meta.url);
+const jwt = require('jsonwebtoken');
 
 describe('Authentication API Tests', function () {
   const testEmail = `auth-test-${Date.now()}@example.com`;
@@ -256,6 +260,25 @@ describe('Authentication API Tests', function () {
 
       expect(response.status).to.equal(401);
     });
+
+    it('should reject legacy tokens without a token version claim', async function () {
+      const userResult = await pool.query(
+        'SELECT id, email FROM users WHERE email = $1',
+        [testEmail],
+      );
+      const user = userResult.rows[0];
+      const legacyToken = jwt.sign(
+        { id: user.id, email: user.email },
+        process.env.JWT_SECRET,
+        { expiresIn: '1h' },
+      );
+
+      const response = await request(app)
+        .get('/api/users/profile')
+        .set('Authorization', `Bearer ${legacyToken}`);
+
+      expect(response.status).to.equal(401);
+    });
   });
 
   describe('PATCH /api/users/profile', function () {
@@ -369,6 +392,10 @@ describe('Authentication API Tests', function () {
     it('should change password, invalidate the old token, and allow login with the new password', async function () {
       this.timeout(10000);
       const oldToken = token;
+      const beforeChangeResult = await pool.query(
+        'SELECT token_version FROM users WHERE email = $1',
+        [testEmail],
+      );
       const newPassword = 'NewTestPassword123';
       const response = await request(app)
         .patch('/api/users/password')
@@ -382,6 +409,12 @@ describe('Authentication API Tests', function () {
       expect(response.status).to.equal(200);
       expect(response.body.success).to.equal(true);
       expect(response.body).not.to.have.property('password_hash');
+      const afterChangeResult = await pool.query(
+        'SELECT token_version FROM users WHERE email = $1',
+        [testEmail],
+      );
+      expect(afterChangeResult.rows[0].token_version)
+        .to.equal(beforeChangeResult.rows[0].token_version + 1);
 
       const oldTokenResponse = await request(app)
         .get('/api/users/profile')
