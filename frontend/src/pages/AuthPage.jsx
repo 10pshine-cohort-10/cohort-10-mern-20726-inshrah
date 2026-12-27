@@ -3,13 +3,28 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import PasswordField from '../components/PasswordField.jsx'
 import { authenticate } from '../services/authService.js'
 
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+function isValidEmail(email) {
+  if (!email || /\s/u.test(email)) return false
+
+  const atIndex = email.indexOf('@')
+  if (atIndex <= 0 || atIndex !== email.lastIndexOf('@')) return false
+
+  const domain = email.slice(atIndex + 1)
+  if (!domain) return false
+
+  return domain.length > 2 && domain.slice(1, -1).includes('.')
+}
 
 function AuthPage({ mode }) {
   const isSignup = mode === 'signup'
   const navigate = useNavigate()
   const location = useLocation()
-  const [values, setValues] = useState({ name: '', email: '', password: '' })
+  const [values, setValues] = useState({
+    name: '',
+    email: '',
+    password: '',
+    confirmPassword: '',
+  })
   const [errors, setErrors] = useState({})
   const [apiError, setApiError] = useState(
     location.state?.sessionExpired
@@ -35,7 +50,7 @@ function AuthPage({ mode }) {
 
     if (!email) {
       nextErrors.email = 'Please enter your email address.'
-    } else if (!emailPattern.test(email)) {
+    } else if (!isValidEmail(email)) {
       nextErrors.email = 'Enter a valid email address.'
     }
 
@@ -43,6 +58,12 @@ function AuthPage({ mode }) {
       nextErrors.password = 'Please enter your password.'
     } else if (isSignup && values.password.length < 8) {
       nextErrors.password = 'Use at least 8 characters.'
+    }
+
+    if (isSignup && !values.confirmPassword) {
+      nextErrors.confirmPassword = 'Please confirm your password.'
+    } else if (isSignup && values.password !== values.confirmPassword) {
+      nextErrors.confirmPassword = 'Passwords do not match.'
     }
 
     return nextErrors
@@ -205,7 +226,18 @@ function AuthPage({ mode }) {
             />
 
             {isSignup && (
-              <p className="password-hint">Use at least 8 characters.</p>
+              <>
+                <PasswordField
+                  autoComplete="new-password"
+                  error={errors.confirmPassword}
+                  id="confirm-password"
+                  label="Confirm password"
+                  name="confirmPassword"
+                  onChange={handleChange}
+                  value={values.confirmPassword}
+                />
+                <p className="password-hint">Use at least 8 characters.</p>
+              </>
             )}
 
             {apiError && (

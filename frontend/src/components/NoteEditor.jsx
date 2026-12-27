@@ -45,9 +45,12 @@ const fontSizes = [
 
 const specialCharacters = ['©', '®', '™', '€', '£', '—', '•', '…', '→']
 
-function NoteEditor({ note, onClose, onSave }) {
+function NoteEditor({ note, categories, onClose, onSave }) {
   const dialogRef = useRef(null)
   const [title, setTitle] = useState(note?.title || '')
+  const [categoryId, setCategoryId] = useState(
+    note?.category_id ? String(note.category_id) : '',
+  )
   const [titleError, setTitleError] = useState('')
   const [apiError, setApiError] = useState('')
   const [isSaving, setIsSaving] = useState(false)
@@ -57,7 +60,7 @@ function NoteEditor({ note, onClose, onSave }) {
     content: sanitizeNoteContent(note?.content || ''),
     editorProps: {
       attributes: {
-        'aria-label': 'Content',
+        'aria-labelledby': 'note-content-label',
         class: 'note-rich-editor',
         id: 'note-content',
       },
@@ -94,7 +97,13 @@ function NoteEditor({ note, onClose, onSave }) {
     setIsSaving(true)
     try {
       const content = editor?.getText() ? sanitizeNoteContent(editor.getHTML()) : ''
-      await onSave({ title: normalizedTitle, content })
+      await onSave({
+        title: normalizedTitle,
+        content,
+        ...(Array.isArray(categories)
+          ? { category_id: categoryId ? Number(categoryId) : null }
+          : {}),
+      })
     } catch (error) {
       setApiError(
         error.response?.data?.message ||
@@ -166,8 +175,28 @@ function NoteEditor({ note, onClose, onSave }) {
           )}
         </div>
 
+        {Array.isArray(categories) && (
+          <div className="field">
+            <label htmlFor="note-category">Category <span>(optional)</span></label>
+            <select
+              id="note-category"
+              onChange={(event) => setCategoryId(event.target.value)}
+              value={categoryId}
+            >
+              <option value="">Uncategorized</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
         <div className="field content-field">
-          <label>Content <span>(optional)</span></label>
+          <label htmlFor="note-content" id="note-content-label">
+            Content <span>(optional)</span>
+          </label>
           <div className="rich-editor">
             <div aria-label="Text formatting" className="editor-toolbar" role="toolbar">
               <button

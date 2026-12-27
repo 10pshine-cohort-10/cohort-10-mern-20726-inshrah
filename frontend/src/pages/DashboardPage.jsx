@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
+import CategoryManager from '../components/CategoryManager.jsx'
+import AccountSettings from '../components/AccountSettings.jsx'
 import NoteCard from '../components/NoteCard.jsx'
 import NoteEditor from '../components/NoteEditor.jsx'
 import Sidebar from '../components/Sidebar.jsx'
@@ -9,12 +11,19 @@ import {
   deleteNote,
   getNote,
   getNotes,
+  getTrashNotes,
+  permanentlyDeleteNote,
+  restoreNote,
+  toggleArchive,
+  toggleFavourite,
+  togglePin,
   updateNote,
 } from '../services/notesService.js'
+import { getCategories } from '../services/categoryService.js'
 
 function getStoredUser() {
   const savedUser = window.localStorage.getItem('notes-auth-user')
-  if (!savedUser) return {}
+  if (!savedUser) return { name: '', email: '' }
 
   try {
     const user = JSON.parse(savedUser)
@@ -23,7 +32,7 @@ function getStoredUser() {
       email: typeof user.email === 'string' ? user.email : '',
     }
   } catch {
-    return {}
+    return { name: '', email: '' }
   }
 }
 
@@ -47,8 +56,11 @@ function getGreeting() {
 function DashboardPage() {
   const navigate = useNavigate()
   const token = window.localStorage.getItem('notes-auth-token')
-  const [user] = useState(getStoredUser)
+  const [user, setUser] = useState(getStoredUser)
   const [notes, setNotes] = useState([])
+  const [trashNotes, setTrashNotes] = useState([])
+  const [categories, setCategories] = useState([])
+  const [categoriesError, setCategoriesError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
@@ -61,13 +73,23 @@ function DashboardPage() {
   const [noteToDelete, setNoteToDelete] = useState(null)
   const [deleteError, setDeleteError] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
+  const [busyNoteId, setBusyNoteId] = useState(null)
+  const [isCategoryManagerOpen, setIsCategoryManagerOpen] = useState(false)
+  const [isAccountSettingsOpen, setIsAccountSettingsOpen] = useState(false)
+  const [noteToPermanentlyDelete, setNoteToPermanentlyDelete] = useState(null)
+  const [permanentDeleteError, setPermanentDeleteError] = useState('')
+  const [isPermanentlyDeleting, setIsPermanentlyDeleting] = useState(false)
 
   useEffect(() => {
     let isCurrent = true
 
-    getNotes()
+    const loadRequest = activeView === 'trash' ? getTrashNotes() : getNotes()
+    loadRequest
       .then((items) => {
-        if (isCurrent) setNotes(items)
+        if (isCurrent) {
+          if (activeView === 'trash') setTrashNotes(items)
+          else setNotes(items)
+        }
       })
       .catch((error) => {
         if (isCurrent) setLoadError(getErrorMessage(error))
@@ -79,30 +101,68 @@ function DashboardPage() {
     return () => {
       isCurrent = false
     }
-  }, [refreshKey])
+  }, [activeView, refreshKey])
+
+  useEffect(() => {
+    let isCurrent = true
+    getCategories()
+      .then((items) => {
+        if (isCurrent) {
+          setCategories(items)
+          setCategoriesError('')
+        }
+      })
+      .catch((error) => {
+        if (isCurrent) setCategoriesError(getErrorMessage(error))
+      })
+    return () => {
+      isCurrent = false
+    }
+  }, [])
 
   const visibleNotes = useMemo(() => {
     const query = search.trim().toLocaleLowerCase()
-    let items = notes
+    let items = activeView === 'trash' ? trashNotes : notes
+
+    if (activeView !== 'trash') {
+      if (activeView === 'archived') {
+        items = items.filter((note) => note.is_archived)
+      } else {
+        items = items.filter((note) => !note.is_archived)
+        if (activeView === 'favourites') {
+          items = items.filter((note) => note.is_favourite)
+        } else if (activeView.startsWith('category:')) {
+          const categoryId = activeView.slice('category:'.length)
+          items = items.filter((note) => String(note.category_id) === categoryId)
+        }
+      }
+    }
 
     if (query) {
-      items = notes.filter((note) =>
+      items = items.filter((note) =>
         `${note.title || ''}\n${note.content || ''}`
           .toLocaleLowerCase()
           .includes(query),
       )
-    } else if (activeView === 'dashboard') {
-      items = [...notes]
+    }
+
+    if (activeView === 'dashboard') {
+      items = [...items]
         .sort((first, second) => {
+          const pinnedOrder =
+            Number(Boolean(second.is_pinned)) - Number(Boolean(first.is_pinned))
+          if (pinnedOrder !== 0) return pinnedOrder
+
           const firstDate = new Date(first.updated_at || first.created_at || 0)
           const secondDate = new Date(second.updated_at || second.created_at || 0)
           return secondDate - firstDate
         })
-        .slice(0, 6)
+
+      if (!query) items = items.slice(0, 6)
     }
 
     return items
-  }, [activeView, notes, search])
+  }, [activeView, notes, search, trashNotes])
 
   if (!token) return <Navigate to="/login" replace />
 
@@ -130,6 +190,13 @@ function DashboardPage() {
     setEditingNote(null)
   }
 
+  function handleNavigate(view) {
+    if (view === activeView) return
+    setIsLoading(true)
+    setLoadError('')
+    setActiveView(view)
+  }
+
   async function handleSaveNote(payload) {
     const savedNote = editingNote
       ? await updateNote(editingNote.id, payload)
@@ -143,6 +210,112 @@ function DashboardPage() {
         : [savedNote, ...current],
     )
     closeEditor()
+  }
+
+  function updateNoteInState(updatedNote) {
+    setNotes((current) =>
+      current.map((note) =>
+        String(note.id) === String(updatedNote.id) ? updatedNote : note,
+      ),
+    )
+    setTrashNotes((current) =>
+      current.map((note) =>
+        String(note.id) === String(updatedNote.id) ? updatedNote : note,
+      ),
+    )
+  }
+
+  async function handleNoteStatus(note, action) {
+    const statusActions = {
+      favourite: toggleFavourite,
+      pin: togglePin,
+      archive: toggleArchive,
+    }
+    setBusyNoteId(note.id)
+    setLoadError('')
+    try {
+      const updatedNote = await statusActions[action](note.id)
+      updateNoteInState(updatedNote)
+    } catch (error) {
+      setLoadError(getErrorMessage(error))
+    } finally {
+      setBusyNoteId(null)
+    }
+  }
+
+  async function handleRestore(note) {
+    setBusyNoteId(note.id)
+    setLoadError('')
+    try {
+      const restoredNote = await restoreNote(note.id)
+      setTrashNotes((current) =>
+        current.filter((item) => String(item.id) !== String(note.id)),
+      )
+      setNotes((current) => [
+        restoredNote,
+        ...current.filter((item) => String(item.id) !== String(note.id)),
+      ])
+    } catch (error) {
+      setLoadError(getErrorMessage(error))
+    } finally {
+      setBusyNoteId(null)
+    }
+  }
+
+  async function handlePermanentDelete() {
+    setIsPermanentlyDeleting(true)
+    setPermanentDeleteError('')
+    try {
+      await permanentlyDeleteNote(noteToPermanentlyDelete.id)
+      setTrashNotes((current) =>
+        current.filter(
+          (note) => String(note.id) !== String(noteToPermanentlyDelete.id),
+        ),
+      )
+      setNotes((current) =>
+        current.filter(
+          (note) => String(note.id) !== String(noteToPermanentlyDelete.id),
+        ),
+      )
+      setNoteToPermanentlyDelete(null)
+    } catch (error) {
+      setPermanentDeleteError(getErrorMessage(error))
+    } finally {
+      setIsPermanentlyDeleting(false)
+    }
+  }
+
+  function handleCategoryChanged(change) {
+    if (change.type === 'create') {
+      setCategories((current) => [...current, change.category])
+    } else if (change.type === 'update') {
+      setCategories((current) =>
+        current.map((category) =>
+          String(category.id) === String(change.category.id)
+            ? change.category
+            : category,
+        ),
+      )
+    } else if (change.type === 'delete') {
+      setCategories((current) =>
+        current.filter((category) => String(category.id) !== String(change.category.id)),
+      )
+      setNotes((current) =>
+        current.map((note) =>
+          String(note.category_id) === String(change.category.id)
+            ? { ...note, category_id: null }
+            : note,
+        ),
+      )
+      setTrashNotes((current) =>
+        current.map((note) =>
+          String(note.category_id) === String(change.category.id)
+            ? { ...note, category_id: null }
+            : note,
+        ),
+      )
+      if (activeView === `category:${change.category.id}`) handleNavigate('all')
+    }
   }
 
   function requestDelete(note) {
@@ -181,18 +354,33 @@ function DashboardPage() {
   }
 
   const firstName = user.name.trim().split(/\s+/)[0] || 'there'
+  const dashboardNoteCount = notes.filter((note) => !note.is_archived).length
+  const categoryView = activeView.startsWith('category:')
+    ? categories.find((category) =>
+        String(category.id) === activeView.slice('category:'.length),
+      )
+    : null
   const heading = search.trim()
     ? 'Search results'
     : activeView === 'all'
       ? 'All notes'
-      : 'Your recent notes'
+      : activeView === 'favourites'
+        ? 'Favourites'
+        : activeView === 'archived'
+          ? 'Archive'
+          : activeView === 'trash'
+            ? 'Trash'
+            : categoryView?.name || 'Your recent notes'
 
   return (
     <div className="dashboard-layout">
       <Sidebar
         activeView={activeView}
+        categories={categories}
         onCreateNote={() => openEditor()}
-        onNavigate={setActiveView}
+        onManageCategories={() => setIsCategoryManagerOpen(true)}
+        onNavigate={handleNavigate}
+        onOpenSettings={() => setIsAccountSettingsOpen(true)}
         onSignOut={handleSignOut}
         user={user}
       />
@@ -223,7 +411,12 @@ function DashboardPage() {
             <div className="notes-list-heading">
               <h2>{heading}</h2>
               <span className="notes-count">
-                {notes.length} {notes.length === 1 ? 'note' : 'notes'}
+                {(activeView === 'dashboard' && !search.trim()
+                  ? dashboardNoteCount
+                  : visibleNotes.length)}{' '}
+                {(activeView === 'dashboard' && !search.trim()
+                  ? dashboardNoteCount
+                  : visibleNotes.length) === 1 ? 'note' : 'notes'}
               </span>
             </div>
             <label className="search-field">
@@ -250,6 +443,12 @@ function DashboardPage() {
               )}
             </label>
           </div>
+
+          {categoriesError && (
+            <div className="api-error" role="alert">
+              Categories could not be loaded: {categoriesError}
+            </div>
+          )}
 
           {editorLoadError && (
             <div className="api-error editor-load-error" role="alert">
@@ -288,11 +487,26 @@ function DashboardPage() {
             <div className="notes-grid">
               {visibleNotes.map((note) => (
                 <NoteCard
-                  isLoading={String(loadingNoteId) === String(note.id)}
+                  categoryName={categories.find((category) =>
+                    String(category.id) === String(note.category_id),
+                  )?.name}
+                  isLoading={
+                    String(loadingNoteId) === String(note.id)
+                    || String(busyNoteId) === String(note.id)
+                  }
+                  isTrashed={activeView === 'trash'}
                   key={note.id}
                   note={note}
                   onDelete={requestDelete}
                   onEdit={openEditor}
+                  onPermanentlyDelete={(trashedNote) => {
+                    setPermanentDeleteError('')
+                    setNoteToPermanentlyDelete(trashedNote)
+                  }}
+                  onRestore={handleRestore}
+                  onToggleArchive={(item) => handleNoteStatus(item, 'archive')}
+                  onToggleFavourite={(item) => handleNoteStatus(item, 'favourite')}
+                  onTogglePin={(item) => handleNoteStatus(item, 'pin')}
                 />
               ))}
             </div>
@@ -309,19 +523,37 @@ function DashboardPage() {
                 Clear search
               </button>
             </div>
-          ) : notes.length === 0 ? (
+          ) : visibleNotes.length === 0 ? (
             <div className="notes-status empty-state">
               <span aria-hidden="true" className="empty-note-icon">✎</span>
-              <h3>Your page is still blank.</h3>
-              <p>Start with a thought, a reminder, or anything worth keeping.</p>
-              <button
-                className="button-primary"
-                onClick={() => openEditor()}
-                type="button"
-              >
-                <span aria-hidden="true">+</span>
-                Create your first note
-              </button>
+              <h3>
+                {activeView === 'trash'
+                  ? 'Your trash is empty.'
+                  : activeView === 'favourites'
+                    ? 'No favourite notes yet.'
+                    : activeView === 'archived'
+                      ? 'Nothing in your archive.'
+                      : 'Your page is still blank.'}
+              </h3>
+              <p>
+                {activeView === 'trash'
+                  ? 'Notes you move to trash will appear here.'
+                  : activeView === 'favourites'
+                    ? 'Mark a note as a favourite to find it quickly.'
+                    : activeView === 'archived'
+                      ? 'Archived notes will be kept here until you unarchive them.'
+                      : 'Start with a thought, a reminder, or anything worth keeping.'}
+              </p>
+              {!['trash', 'favourites', 'archived'].includes(activeView) && (
+                <button
+                  className="button-primary"
+                  onClick={() => openEditor()}
+                  type="button"
+                >
+                  <span aria-hidden="true">+</span>
+                  Create your first note
+                </button>
+              )}
             </div>
           ) : (
             <div className="notes-status empty-state">
@@ -342,13 +574,13 @@ function DashboardPage() {
             !loadError &&
             activeView === 'dashboard' &&
             !search.trim() &&
-            notes.length > 6 && (
+            dashboardNoteCount > 6 && (
               <button
                 className="view-all-button"
                 onClick={() => setActiveView('all')}
                 type="button"
               >
-                View all {notes.length} notes
+                View all {dashboardNoteCount} notes
                 <span aria-hidden="true">→</span>
               </button>
             )}
@@ -357,6 +589,7 @@ function DashboardPage() {
 
       {isEditorOpen && (
         <NoteEditor
+          categories={categories}
           key={editingNote?.id || 'new-note'}
           note={editingNote}
           onClose={closeEditor}
@@ -367,12 +600,43 @@ function DashboardPage() {
       {noteToDelete && (
         <ConfirmDialog
           error={deleteError}
+          isPermanent={false}
           isDeleting={isDeleting}
           note={noteToDelete}
           onCancel={() => {
             if (!isDeleting) setNoteToDelete(null)
           }}
           onConfirm={handleDeleteNote}
+        />
+      )}
+      {noteToPermanentlyDelete && (
+        <ConfirmDialog
+          error={permanentDeleteError}
+          isPermanent
+          isDeleting={isPermanentlyDeleting}
+          note={noteToPermanentlyDelete}
+          onCancel={() => {
+            if (!isPermanentlyDeleting) setNoteToPermanentlyDelete(null)
+          }}
+          onConfirm={handlePermanentDelete}
+        />
+      )}
+      {isCategoryManagerOpen && (
+        <CategoryManager
+          categories={categories}
+          onChanged={handleCategoryChanged}
+          onClose={() => setIsCategoryManagerOpen(false)}
+        />
+      )}
+      {isAccountSettingsOpen && (
+        <AccountSettings
+          onClose={() => setIsAccountSettingsOpen(false)}
+          onPasswordChanged={handleSignOut}
+          onProfileUpdated={(updatedUser) => {
+            setUser(updatedUser)
+            window.localStorage.setItem('notes-auth-user', JSON.stringify(updatedUser))
+          }}
+          user={user}
         />
       )}
     </div>

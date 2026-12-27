@@ -7,7 +7,29 @@ const {
   findUserByEmail,
 } = require('../models/userModel');
 
+const isValidRequestBody = (body) =>
+  body !== null && typeof body === 'object' && !Array.isArray(body);
+
+const isValidEmail = (email) => {
+  if (!email || /\s/u.test(email)) return false;
+
+  const atIndex = email.indexOf('@');
+  if (atIndex <= 0 || atIndex !== email.lastIndexOf('@')) return false;
+
+  const domain = email.slice(atIndex + 1);
+  if (!domain) return false;
+
+  return domain.length > 2 && domain.slice(1, -1).includes('.');
+};
+
 const signup = async (req, res, next) => {
+  if (!isValidRequestBody(req.body)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Request body must be a JSON object.',
+    });
+  }
+
   try {
     const { name, email, password } = req.body;
 
@@ -34,11 +56,18 @@ const signup = async (req, res, next) => {
 
     if (
       !normalizedName ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+      !isValidEmail(normalizedEmail)
     ) {
       return res.status(400).json({
         success: false,
         message: 'Please provide a valid name and email.',
+      });
+    }
+
+    if (normalizedName.length > 100) {
+      return res.status(400).json({
+        success: false,
+        message: 'Name cannot exceed 100 characters.',
       });
     }
 
@@ -67,7 +96,11 @@ const signup = async (req, res, next) => {
     );
 
     const token = jwt.sign(
-      { id: user.id, email: user.email },
+      {
+        id: user.id,
+        email: user.email,
+        tokenVersion: user.token_version,
+      },
       process.env.JWT_SECRET,
       { expiresIn: process.env.JWT_EXPIRES_IN || '1d' }
     );
@@ -77,7 +110,12 @@ const signup = async (req, res, next) => {
     return res.status(201).json({
       success: true,
       message: 'Account created successfully.',
-      user,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        created_at: user.created_at,
+      },
       token,
     });
   } catch (error) {
@@ -93,6 +131,13 @@ const signup = async (req, res, next) => {
 };
 
 const login = async (req, res, next) => {
+  if (!isValidRequestBody(req.body)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Request body must be a JSON object.',
+    });
+  }
+
   try {
     const { email, password } = req.body;
 
@@ -115,7 +160,7 @@ const login = async (req, res, next) => {
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    if (!isValidEmail(normalizedEmail)) {
       return res.status(400).json({
         success: false,
         message: 'Please provide a valid email.',
@@ -144,7 +189,11 @@ const login = async (req, res, next) => {
     }
 
     const token = jwt.sign(
-      { id: user.id, email: user.email },
+      {
+        id: user.id,
+        email: user.email,
+        tokenVersion: user.token_version,
+      },
       process.env.JWT_SECRET,
       { expiresIn: process.env.JWT_EXPIRES_IN || '1d' }
     );

@@ -35,6 +35,19 @@ describe('PasswordField', () => {
 });
 
 describe('NoteEditor', () => {
+  test('associates the content label with the rich text editor', () => {
+    render(<NoteEditor onSave={jest.fn()} onClose={jest.fn()} />);
+
+    const label = screen.getByText(/Content/);
+    const labeledEditor = screen.getByLabelText(/Content/);
+    const editor = screen.getByRole('textbox', { name: /Content/ });
+
+    expect(label).toHaveAttribute('for', 'note-content');
+    expect(labeledEditor).toBe(editor);
+    expect(editor).toHaveAttribute('id', 'note-content');
+    expect(editor).toHaveAttribute('aria-labelledby', 'note-content-label');
+  });
+
   test('displays validation error for an empty title', async () => {
     const onSave = jest.fn();
     const user = userEvent.setup();

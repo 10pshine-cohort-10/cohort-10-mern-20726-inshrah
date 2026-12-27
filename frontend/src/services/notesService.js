@@ -132,6 +132,24 @@ export async function getNotes() {
   return /** @type {Note[]} */ (data.notes)
 }
 
+export async function getTrashNotes() {
+  const response = await api.get('/notes/trash')
+  const data = /** @type {unknown} */ (response.data)
+
+  if (
+    !data
+    || typeof data !== 'object'
+    || data.success !== true
+    || !Array.isArray(data.notes)
+    || data.count !== data.notes.length
+    || !data.notes.every(isValidNote)
+  ) {
+    throw new Error('The Notes API returned an unexpected trash list response.')
+  }
+
+  return /** @type {Note[]} */ (data.notes)
+}
+
 /**
  * @param {NoteId} id
  * @returns {Promise<Note>}
@@ -187,5 +205,40 @@ export async function deleteNote(id) {
     || typeof data.message !== 'string'
   ) {
     throw new Error('The Notes API returned an unexpected delete response.')
+  }
+}
+
+async function updateNoteStatus(id, status) {
+  if (!isValidNoteId(id)) {
+    throw new Error('A valid note ID is required.')
+  }
+
+  const response = await api.patch(
+    `/notes/${encodeURIComponent(id)}/${status}`,
+  )
+  return getNoteFromResponse(response.data)
+}
+
+export const toggleFavourite = (id) => updateNoteStatus(id, 'favourite')
+export const togglePin = (id) => updateNoteStatus(id, 'pin')
+export const toggleArchive = (id) => updateNoteStatus(id, 'archive')
+
+export async function restoreNote(id) {
+  if (!isValidNoteId(id)) {
+    throw new Error('A valid note ID is required.')
+  }
+
+  const response = await api.patch(`/notes/${encodeURIComponent(id)}/restore`)
+  return getNoteFromResponse(response.data)
+}
+
+export async function permanentlyDeleteNote(id) {
+  if (!isValidNoteId(id)) {
+    throw new Error('A valid note ID is required.')
+  }
+
+  const { data } = await api.delete(`/notes/${encodeURIComponent(id)}/permanent`)
+  if (!data || data.success !== true) {
+    throw new Error('The Notes API returned an unexpected permanent deletion response.')
   }
 }
