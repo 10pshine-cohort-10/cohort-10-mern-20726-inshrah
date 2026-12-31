@@ -6,7 +6,9 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
-    "test": "mocha --require ./tests/hooks.cjs \"tests/**/*.test.mjs\""
+    "test": "node scripts/run-tests.cjs",
+    "migrate:up": "node scripts/migrate.cjs up",
+    "migrate:down": "node scripts/migrate.cjs rollback"
   },
   "keywords": [],
   "author": "",

@@ -1,5 +1,5 @@
 
-require('dotenv').config();
+require('./test-bootstrap.cjs');
 
 const pool = require('../src/config/database');
 

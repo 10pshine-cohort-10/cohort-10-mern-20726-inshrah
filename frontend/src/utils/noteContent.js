@@ -19,16 +19,7 @@ const allowedTags = [
 ]
 
 const allowedAttributes = ['style']
-const richTextElementPattern = /<\/?(?:p|h[1-3]|strong|b|em|i|u|s|ul|ol|li|br|span)\b/i
-
-function escapeHtml(value) {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
+const richTextSelector = 'p, h1, h2, h3, strong, b, em, i, u, s, ul, ol, li, br, span'
 
 function sanitizeStyles(container) {
   container.querySelectorAll('[style]').forEach((element) => {
@@ -56,22 +47,28 @@ function sanitizeStyles(container) {
 export function sanitizeNoteContent(content) {
   if (typeof content !== 'string' || !content) return ''
 
-  const cleanHtml = DOMPurify.sanitize(content, {
+  const fragment = DOMPurify.sanitize(content, {
     ALLOWED_TAGS: allowedTags,
     ALLOWED_ATTR: allowedAttributes,
+    RETURN_DOM_FRAGMENT: true,
   })
 
-  let html = cleanHtml
-  if (!richTextElementPattern.test(cleanHtml)) {
-    const text = DOMPurify.sanitize(content, {
+  if (!fragment.querySelector(richTextSelector)) {
+    const textFragment = DOMPurify.sanitize(content, {
       ALLOWED_TAGS: [],
       ALLOWED_ATTR: [],
+      RETURN_DOM_FRAGMENT: true,
     })
-    html = `<p>${escapeHtml(text).replace(/\r?\n/g, '<br>')}</p>`
+    const paragraph = document.createElement('p')
+    textFragment.textContent.split(/\r?\n/).forEach((line, index) => {
+      if (index > 0) paragraph.appendChild(document.createElement('br'))
+      paragraph.appendChild(document.createTextNode(line))
+    })
+    fragment.replaceChildren(paragraph)
   }
 
-  const template = document.createElement('template')
-  template.innerHTML = html
-  sanitizeStyles(template.content)
-  return template.innerHTML
+  sanitizeStyles(fragment)
+  const container = document.createElement('div')
+  container.appendChild(fragment)
+  return container.innerHTML
 }

@@ -1,6 +1,13 @@
 import { useEffect, useRef } from 'react'
 
-function ConfirmDialog({ note, error, isDeleting, onCancel, onConfirm }) {
+function ConfirmDialog({
+  note,
+  error,
+  isDeleting,
+  isPermanent = true,
+  onCancel,
+  onConfirm,
+}) {
   const dialogRef = useRef(null)
 
   useEffect(() => {
@@ -27,10 +34,14 @@ function ConfirmDialog({ note, error, isDeleting, onCancel, onConfirm }) {
       <span aria-hidden="true" className="delete-warning-icon">
         !
       </span>
-      <h2 id="delete-dialog-title">Delete this note?</h2>
+      <h2 id="delete-dialog-title">
+        {isPermanent ? 'Permanently delete this note?' : 'Move this note to trash?'}
+      </h2>
       <p>
-        <strong>{note.title}</strong> will be permanently removed. This can’t be
-        undone.
+        <strong>{note.title}</strong>
+        {isPermanent
+          ? ' will be permanently removed. This can’t be undone.'
+          : ' will be moved to trash. You can restore it later.'}
       </p>
       {error && (
         <div className="api-error" role="alert">
@@ -53,7 +64,9 @@ function ConfirmDialog({ note, error, isDeleting, onCancel, onConfirm }) {
           onClick={onConfirm}
           type="button"
         >
-          {isDeleting ? 'Deleting…' : 'Delete note'}
+          {isDeleting
+            ? (isPermanent ? 'Deleting…' : 'Moving…')
+            : (isPermanent ? 'Delete note' : 'Move to trash')}
         </button>
       </div>
     </dialog>

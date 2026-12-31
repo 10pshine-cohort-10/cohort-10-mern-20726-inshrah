@@ -1,5 +1,5 @@
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import AuthPage from '../pages/AuthPage';
@@ -57,6 +57,44 @@ describe('Authentication', () => {
 
     expect(screen.getByText('Enter a valid email address.')).toBeInTheDocument();
     expect(authenticate).not.toHaveBeenCalled();
+  });
+
+  test('preserves email boundary validation and rejects very long invalid input', () => {
+    renderAuthPage();
+
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'a@b.c' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'password123' },
+    });
+
+    expect(screen.getByLabelText('Email address')).toHaveValue('a@b.c');
+
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'x'.repeat(100000) },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(screen.getByText('Enter a valid email address.')).toBeInTheDocument();
+    expect(authenticate).not.toHaveBeenCalled();
+  });
+
+  test('preserves previously accepted dotted-domain email formats', () => {
+    renderAuthPage();
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'a@..a' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'password123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(screen.queryByText('Enter a valid email address.')).not.toBeInTheDocument();
+    expect(authenticate).toHaveBeenCalledWith('login', {
+      email: 'a@..a',
+      password: 'password123',
+    });
   });
 
   test('logs in successfully and navigates to dashboard', async () => {
@@ -120,4 +158,55 @@ describe('Authentication', () => {
     })).toBeInTheDocument();
     expect(authenticate).not.toHaveBeenCalled();
   });
+
+  test('requires a signup confirmation password', async () => {
+    const user = userEvent.setup()
+    renderAuthPage('signup')
+
+    await user.type(screen.getByLabelText('Your name'), 'Alex')
+    await user.type(screen.getByLabelText('Email address'), 'alex@example.com')
+    await user.type(screen.getByLabelText('Password'), 'password123')
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+    expect(screen.getByText('Please confirm your password.')).toBeInTheDocument()
+    expect(authenticate).not.toHaveBeenCalled()
+  })
+
+  test('rejects mismatched signup passwords', async () => {
+    const user = userEvent.setup()
+    renderAuthPage('signup')
+
+    await user.type(screen.getByLabelText('Your name'), 'Alex')
+    await user.type(screen.getByLabelText('Email address'), 'alex@example.com')
+    await user.type(screen.getByLabelText('Password'), 'password123')
+    await user.type(screen.getByLabelText('Confirm password'), 'different123')
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+    expect(screen.getByText('Passwords do not match.')).toBeInTheDocument()
+    expect(authenticate).not.toHaveBeenCalled()
+  })
+
+  test('submits matching signup passwords without sending the confirmation field', async () => {
+    const user = userEvent.setup()
+    authenticate.mockResolvedValue({
+      token: 'signup-token',
+      user: { name: 'Alex', email: 'alex@example.com' },
+    })
+    renderAuthPage('signup')
+
+    await user.type(screen.getByLabelText('Your name'), 'Alex')
+    await user.type(screen.getByLabelText('Email address'), 'alex@example.com')
+    await user.type(screen.getByLabelText('Password'), 'password123')
+    await user.type(screen.getByLabelText('Confirm password'), 'password123')
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+    await waitFor(() => {
+      expect(authenticate).toHaveBeenCalledWith('signup', {
+        name: 'Alex',
+        email: 'alex@example.com',
+        password: 'password123',
+      })
+    })
+    expect(authenticate.mock.calls[0][1]).not.toHaveProperty('confirmPassword')
+  })
 });
